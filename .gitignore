@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+knjiznica.db
+.env
+instance/
+migrations/versions/__pycache__/

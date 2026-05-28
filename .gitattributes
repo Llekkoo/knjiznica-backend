@@ -1,0 +1,2 @@
+migrations/** linguist-vendored
+*.mako linguist-vendored
