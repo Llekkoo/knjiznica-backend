@@ -20,9 +20,44 @@ db.init_app(app)
 migrate.init_app(app, db)
 
 
+def filter_int(name):
+    value = request.args.get(name, "", type=str)
+    if value == "":
+        return None
+    return int(value)
+
+
+def filter_bool(name):
+    value = request.args.get(name, "", type=str)
+    if value == "":
+        return None
+    return value.lower() in ("1", "true", "da", "yes")
+
+
+def paginiraj(upit):
+    page = request.args.get("page", 1, type=int)
+    per_page = request.args.get("per_page", 10, type=int)
+    paginacija = upit.paginate(page=page, per_page=per_page, error_out=False)
+
+    if page > paginacija.pages and paginacija.pages > 0:
+        paginacija = upit.paginate(
+            page=paginacija.pages, per_page=per_page, error_out=False
+        )
+
+    return jsonify(
+        {
+            "items": [item.to_dict() for item in paginacija.items],
+            "page": paginacija.page,
+            "per_page": paginacija.per_page,
+            "total": paginacija.total,
+            "pages": paginacija.pages,
+        }
+    )
+
+
 @app.route("/")
 def index():
-    return "Knjižnica API – pokrenut backend"
+    return "Knjiznica API"
 
 
 @app.route("/dashboard", methods=["GET"])
@@ -47,6 +82,7 @@ def dashboard():
 @app.route("/autori", methods=["GET"])
 def autori():
     q = request.args.get("q", "", type=str)
+    drzava = request.args.get("drzava", "", type=str)
     upit = Autor.query
 
     if q:
@@ -59,7 +95,10 @@ def autori():
             )
         )
 
-    return jsonify([autor.to_dict() for autor in upit.order_by(Autor.id).all()])
+    if drzava:
+        upit = upit.filter(Autor.drzava == drzava)
+
+    return paginiraj(upit.order_by(Autor.id))
 
 
 @app.route("/autori/<int:id>", methods=["GET"])
@@ -89,7 +128,7 @@ def uredi_autor(id):
     autor_obj.prezime = data.get("prezime", autor_obj.prezime)
     autor_obj.drzava = data.get("drzava", autor_obj.drzava)
     db.session.commit()
-    return jsonify({"poruka": "Autor ažuriran."})
+    return jsonify({"poruka": "Autor azuriran."})
 
 
 @app.route("/autori/<int:id>", methods=["DELETE"])
@@ -110,30 +149,22 @@ def autori_dropdown():
     )
 
 
-def paginiraj(upit):
-    page = request.args.get("page", 1, type=int)
-    per_page = request.args.get("per_page", 5, type=int)
-    paginacija = upit.paginate(page=page, per_page=per_page, error_out=False)
-
-    if page > paginacija.pages and paginacija.pages > 0:
-        paginacija = upit.paginate(
-            page=paginacija.pages, per_page=per_page, error_out=False
-        )
-
-    return jsonify(
-        {
-            "items": [item.to_dict() for item in paginacija.items],
-            "page": paginacija.page,
-            "per_page": paginacija.per_page,
-            "total": paginacija.total,
-            "pages": paginacija.pages,
-        }
+@app.route("/drzave-dropdown", methods=["GET"])
+def drzave_dropdown():
+    drzave = (
+        db.session.query(Autor.drzava)
+        .filter(Autor.drzava.isnot(None), Autor.drzava != "")
+        .distinct()
+        .order_by(Autor.drzava)
+        .all()
     )
+    return jsonify([{"title": d[0], "value": d[0]} for d in drzave])
 
 
 @app.route("/knjige", methods=["GET"])
 def knjige():
     q = request.args.get("q", "", type=str)
+    autor_id = filter_int("autor_id")
     upit = Knjiga.query.outerjoin(Autor, Knjiga.autor_id == Autor.id)
 
     if q:
@@ -146,6 +177,9 @@ def knjige():
                 Autor.prezime.ilike(pojam),
             )
         )
+
+    if autor_id:
+        upit = upit.filter(Knjiga.autor_id == autor_id)
 
     return paginiraj(upit.order_by(Knjiga.id))
 
@@ -179,7 +213,7 @@ def uredi_knjiga(id):
     knjiga_obj.godina = data.get("godina", knjiga_obj.godina)
     knjiga_obj.autor_id = data.get("autor_id", knjiga_obj.autor_id)
     db.session.commit()
-    return jsonify({"poruka": "Knjiga ažurirana."})
+    return jsonify({"poruka": "Knjiga azurirana."})
 
 
 @app.route("/knjige/<int:id>", methods=["DELETE"])
@@ -216,7 +250,7 @@ def clanovi():
             )
         )
 
-    return jsonify([clan.to_dict() for clan in upit.order_by(Clan.id).all()])
+    return paginiraj(upit.order_by(Clan.id))
 
 
 @app.route("/clanovi/<int:id>", methods=["GET"])
@@ -237,7 +271,7 @@ def novi_clan():
     )
     db.session.add(clan_obj)
     db.session.commit()
-    return jsonify({"poruka": "Član dodan.", "id": clan_obj.id}), 201
+    return jsonify({"poruka": "Clan dodan.", "id": clan_obj.id}), 201
 
 
 @app.route("/clanovi/<int:id>", methods=["PUT"])
@@ -252,7 +286,7 @@ def uredi_clan(id):
         "datum_uclanjenja", clan_obj.datum_uclanjenja
     )
     db.session.commit()
-    return jsonify({"poruka": "Član ažuriran."})
+    return jsonify({"poruka": "Clan azuriran."})
 
 
 @app.route("/clanovi/<int:id>", methods=["DELETE"])
@@ -260,7 +294,7 @@ def izbrisi_clan(id):
     clan_obj = Clan.query.filter_by(id=id).first_or_404()
     db.session.delete(clan_obj)
     db.session.commit()
-    return jsonify({"poruka": "Član izbrisan."})
+    return jsonify({"poruka": "Clan izbrisan."})
 
 
 @app.route("/clanovi-dropdown", methods=["GET"])
@@ -276,6 +310,9 @@ def clanovi_dropdown():
 @app.route("/posudbe", methods=["GET"])
 def posudbe():
     q = request.args.get("q", "", type=str)
+    knjiga_id = filter_int("knjiga_id")
+    clan_id = filter_int("clan_id")
+    aktivna = filter_bool("aktivna")
     upit = Posudba.query.outerjoin(Knjiga).outerjoin(Clan)
 
     if q:
@@ -288,6 +325,15 @@ def posudbe():
                 Posudba.datum_posudbe.ilike(pojam),
             )
         )
+
+    if knjiga_id:
+        upit = upit.filter(Posudba.knjiga_id == knjiga_id)
+
+    if clan_id:
+        upit = upit.filter(Posudba.clan_id == clan_id)
+
+    if aktivna is not None:
+        upit = upit.filter(Posudba.aktivna == aktivna)
 
     return paginiraj(upit.order_by(Posudba.id))
 
@@ -323,7 +369,7 @@ def uredi_posudba(id):
     posudba_obj.knjiga_id = data.get("knjiga_id", posudba_obj.knjiga_id)
     posudba_obj.clan_id = data.get("clan_id", posudba_obj.clan_id)
     db.session.commit()
-    return jsonify({"poruka": "Posudba ažurirana."})
+    return jsonify({"poruka": "Posudba azurirana."})
 
 
 @app.route("/posudbe/<int:id>", methods=["DELETE"])
